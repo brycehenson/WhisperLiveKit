@@ -33,8 +33,10 @@ are described in [backends.md](backends.md) and
 
 ## Decoding and session context
 
-SimulStreaming selects greedy decoding when `--beams 1`, and beam search with
-more beams. `--decoder beam` or `--decoder greedy` overrides that choice for
+SimulStreaming defaults to one beam (greedy decoding); LocalAgreement with
+Faster Whisper defaults to five beams. Passing `--beams 3` selects three beams
+for either policy without changing the session or model. `--decoder beam` or
+`--decoder greedy` overrides the SimulStreaming decoder choice for
 fixed beam counts; `greedy` requires one beam. `--init-prompt`, `--static-init-prompt` and
 `--max-context-tokens` configure Whisper context. Backend support differs.
 

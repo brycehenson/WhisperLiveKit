@@ -821,7 +821,7 @@ def build_parser():
         "--beams",
         "-b",
         type=parse_beams,
-        default=1,
+        default=None,
         help="Fixed beam count or 'adaptive' for speech-driven latency control.",
     )
 

@@ -135,7 +135,7 @@ class WhisperLiveKitConfig:
     disable_fast_encoder: bool = False
     custom_alignment_heads: Optional[str] = None
     frame_threshold: int = 25
-    beams: int | Literal["adaptive"] = 1
+    beams: int | Literal["adaptive"] | None = None
     decoder_type: Optional[str] = None
     audio_max_len: float = 30.0
     audio_min_len: float = 0.0
@@ -247,8 +247,11 @@ class WhisperLiveKitConfig:
                     "adaptive beams require SimulStreaming Whisper or "
                     "LocalAgreement with faster-whisper"
                 )
-        elif isinstance(self.beams, bool) or not isinstance(self.beams, int) or self.beams < 1:
-            raise ValueError("beams must be a positive integer or 'adaptive'")
+        elif self.beams is not None:
+            if isinstance(self.beams, bool) or not isinstance(self.beams, int) or self.beams < 1:
+                raise ValueError("beams must be a positive integer or 'adaptive'")
+            if self.backend_policy in ("2", "localagreement") and self.backend != "faster-whisper":
+                raise ValueError("fixed beams with LocalAgreement require faster-whisper")
         if self.translation_backend not in TRANSLATION_BACKENDS:
             accepted = ", ".join(TRANSLATION_BACKENDS)
             raise ValueError(

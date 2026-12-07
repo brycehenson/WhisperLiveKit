@@ -7,6 +7,7 @@ import numpy as np
 
 from whisperlivekit.adaptive_beams import AdaptiveBeamController
 from whisperlivekit.config import WhisperLiveKitConfig
+from whisperlivekit.core import online_factory
 from whisperlivekit.local_agreement.backends import FasterWhisperASR
 from whisperlivekit.local_agreement.online_asr import OnlineASRProcessor
 from whisperlivekit.parse_args import parse_args
@@ -49,6 +50,20 @@ class AdaptiveBeamsTests(unittest.TestCase):
                 beams="adaptive", backend_policy="localagreement", backend="mlx-whisper"
             )
 
+    def test_fixed_beams_are_parsed_for_local_agreement(self):
+        """An explicit beam count survives CLI parsing for LocalAgreement."""
+        config = parse_args([
+            "--beams=3", "--backend-policy=localagreement", "--backend=faster-whisper",
+        ])
+        self.assertEqual(config.beams, 3)
+        self.assertIsNone(parse_args([
+            "--backend-policy=localagreement", "--backend=faster-whisper",
+        ]).beams)
+        with self.assertRaisesRegex(ValueError, "require faster-whisper"):
+            WhisperLiveKitConfig(
+                beams=3, backend_policy="localagreement", backend="mlx-whisper"
+            )
+
     def test_controller_holds_beams_inside_latency_band(self):
         """Small delay variation does not make the beam count oscillate."""
         controller = AdaptiveBeamController(1, 5, 2.0, 3)
@@ -88,6 +103,28 @@ class AdaptiveBeamsTests(unittest.TestCase):
         self.assertEqual(requested_beams, [5, 3, 1])
         self.assertEqual(session.beam_size, 3)
         self.assertEqual(session.get_audio_buffer_end_time(), 0.1)
+
+        fixed = online_factory(
+            SimpleNamespace(
+                backend="faster-whisper", backend_policy="localagreement", beams=3,
+            ),
+            backend,
+        )
+        fixed.insert_audio_chunk(np.zeros(1600, dtype=np.float32))
+        fixed.process_iter()
+        self.assertEqual(requested_beams[-1], 3)
+        self.assertEqual(fixed.beam_size, 3)
+
+        default = online_factory(
+            SimpleNamespace(
+                backend="faster-whisper", backend_policy="localagreement", beams=None,
+            ),
+            backend,
+        )
+        default.insert_audio_chunk(np.zeros(1600, dtype=np.float32))
+        default.process_iter()
+        self.assertEqual(requested_beams[-1], 5)
+        self.assertIsNone(default.beam_size)
 
     def test_simul_decoder_changes_in_place(self):
         """SimulStreaming retains its audio and token prefix across beam changes."""

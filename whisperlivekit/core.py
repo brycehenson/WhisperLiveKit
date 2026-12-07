@@ -279,7 +279,10 @@ class TranscriptionEngine:
                     "disable_fast_encoder": config.disable_fast_encoder,
                     "custom_alignment_heads": config.custom_alignment_heads,
                     "frame_threshold": config.frame_threshold,
-                    "beams": config.adaptive_beams_max if config.beams == "adaptive" else config.beams,
+                    "beams": (
+                        config.adaptive_beams_max if config.beams == "adaptive"
+                        else config.beams if config.beams is not None else 1
+                    ),
                     "decoder_type": config.decoder_type,
                     "audio_max_len": config.audio_max_len,
                     "audio_min_len": config.audio_min_len,
@@ -682,7 +685,11 @@ def online_factory(args, asr, language=None, context=None):
         # plain session could race with a language-overriding proxy and observe
         # its temporary ``original_language`` value.
         asr = SessionASRProxy(asr)
-    return OnlineASRProcessor(asr)
+    processor = OnlineASRProcessor(asr)
+    fixed_beams = getattr(args, "beams", None)
+    if isinstance(fixed_beams, int):
+        processor.set_beam_size(fixed_beams)
+    return processor
 
 
 def online_diarization_factory(args, diarization_backend):

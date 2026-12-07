@@ -470,7 +470,7 @@ The two have not been compared on WhisperLiveKit's streaming configuration.
 | `--custom-alignment-heads` | Use your own alignment heads, useful when `--model-dir` is used. Use `scripts/determine_alignment_heads.py` to extract them.
  | `None` |
 | `--frame-threshold` | AlignAtt frame threshold (lower = faster, higher = more accurate) | `25` |
-| `--beams` | Fixed beam count or `adaptive` for speech-driven latency control | `1` |
+| `--beams` | Fixed beam count or `adaptive` for speech-driven latency control | SimulStreaming: `1`; LocalAgreement Faster Whisper: `5` |
 | `--adaptive-beams-min` | Minimum beam count in adaptive mode | `1` |
 | `--adaptive-beams-max` | Maximum beam count in adaptive mode | `5` |
 | `--adaptive-beams-target-latency` | Target speech transcription lag in seconds | `2.0` |
