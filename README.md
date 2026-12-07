@@ -401,6 +401,9 @@ async def websocket_endpoint(websocket: WebSocket):
 | `--diarization` | Enable speaker identification | `False` |
 | `--backend-policy` | Streaming strategy: `1`/`simulstreaming` uses AlignAtt SimulStreaming, `2`/`localagreement` uses the LocalAgreement policy | `simulstreaming` |
 | `--backend` | ASR backend selector. `auto` picks MLX on macOS (if installed), otherwise Faster-Whisper, otherwise vanilla Whisper. Options: `mlx-whisper`, `faster-whisper`, `whisper`, `openai-api` (LocalAgreement only), `funasr` (SenseVoiceSmall, LocalAgreement only), `voxtral-mlx` (Apple Silicon), `voxtral` (HuggingFace), `qwen3-vllm`, `qwen3-vllm-metal` (Apple Silicon), `qwen3-streaming` (HuggingFace, CUDA/MPS/CPU), `canary` (NeMo, CUDA/CPU, LocalAgreement only) | `auto` |
+| `--model-auto-unload-timeout-seconds` | Unload a supported ASR model this many seconds after the last session; `0` disables automatic unload. | `0` |
+| `--model-unload-strategy` | `move_to_cpu` retains CTranslate2 weights in CPU memory for faster-whisper; other supported backends drop their model. `drop` discards the model. | `move_to_cpu` |
+| `--allow-dev-unload` | Enable `GET` and `POST /dev/unload` for model status and manual unload. These routes require the configured API token when one is set. | `False` |
 | `--pause-segmentation-seconds` | Create a stable transcript boundary when a VAD pause is longer than this many seconds. Use `0` to disable pause-based segmentation. | `5.0` |
 | `--asr-coalesce-min-s` | Defer an ASR call until this much new audio has accrued. Trades update cadence for fewer encoder passes; use `0` to disable. | `0` |
 | `--no-vac` | Disable Voice Activity Controller. NOT ADVISED | `False` |
@@ -414,6 +417,15 @@ async def websocket_endpoint(websocket: WebSocket):
 | `--cors-origins` | Comma-separated list of allowed CORS origins. Empty disables CORS; use `*` to allow all origins. | empty |
 | `--pcm-input` | raw PCM (s16le) data is expected as input and FFmpeg will be bypassed. Frontend will use AudioWorklet instead of MediaRecorder | `False` |
 | `--lora-path` | Path or Hugging Face repo ID for LoRA adapter weights (e.g., `qfuxa/whisper-base-french-lora`). Only works with native Whisper backend (`--backend whisper`) | `None` |
+
+Model unload is opt-in. For example, start LocalAgreement with
+`--backend faster-whisper --backend-policy localagreement --model-auto-unload-timeout-seconds 30`.
+On a supported GPU setup, `move_to_cpu` keeps the CTranslate2 weights in CPU RAM
+and reloads them before the next session. This reduces GPU memory use while idle
+at the cost of CPU memory and a reload delay. With `--allow-dev-unload`, send
+`GET /dev/unload` for status or `POST /dev/unload` to unload immediately. Set
+`--api-token` and pass it as an `Authorization: Bearer` header when exposing
+these routes beyond a trusted local network. An active session blocks unload.
 
 | Translation options | Description | Default |
 |-----------|-------------|---------|

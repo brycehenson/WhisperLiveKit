@@ -102,7 +102,43 @@ class AudioProcessor:
             models = kwargs['transcription_engine']
         else:
             models = TranscriptionEngine(**kwargs)
+        self.models = models
+        self._session_registered = False
+        models.register_session()
+        self._session_registered = True
+        try:
+            models.ensure_model_loaded()
+            self._initialize_session(
+                models, session_language, session_context, session_pcm_input,
+                session_mode, session_target_language,
+            )
+        except Exception:
+            models.unregister_session()
+            self._session_registered = False
+            raise
 
+    def _initialize_session(
+        self,
+        models: TranscriptionEngine,
+        session_language: Optional[str],
+        session_context: Optional[str],
+        session_pcm_input: Optional[bool],
+        session_mode: str,
+        session_target_language: Optional[str],
+    ) -> None:
+        """Finish construction while the engine holds a session registration.
+
+        Args:
+            models: Shared transcription engine.
+            session_language: Session language override.
+            session_context: Prompt context override.
+            session_pcm_input: PCM input override.
+            session_mode: Caption delivery mode.
+            session_target_language: Translation target override.
+
+        Example:
+            Called by ``AudioProcessor.__init__`` after model loading.
+        """
         # Audio processing settings
         self.args = models.args
         configured_pause_segmentation_seconds = getattr(
@@ -1101,6 +1137,19 @@ class AudioProcessor:
 
     async def cleanup(self) -> None:
         """Clean up resources when processing is complete."""
+        try:
+            await self._cleanup_resources()
+        finally:
+            if getattr(self, "_session_registered", False):
+                self.models.unregister_session()
+                self._session_registered = False
+
+    async def _cleanup_resources(self) -> None:
+        """Stop session resources before releasing the model registration.
+
+        Example:
+            Called by ``AudioProcessor.cleanup`` during session shutdown.
+        """
         logger.info("Starting cleanup of AudioProcessor resources.")
         self.is_stopping = True
         self._close_queues()

@@ -1,7 +1,10 @@
+import gc
 import io
 import logging
 import math
 import sys
+import threading
+import time
 from typing import List
 
 import numpy as np
@@ -20,6 +23,10 @@ class ASRBase:
         self.logfile = logfile
         self.transcribe_kargs = {}
         self.lora_path = lora_path
+        self._model_args = (model_size, cache_dir, model_dir)
+        self._model_lock = threading.RLock()
+        self._model_unloaded = False
+        self._last_unload_strategy = None
         if lan == "auto":
             self.original_language = None
         else:
@@ -35,10 +42,64 @@ class ASRBase:
     def use_vad(self):
         raise NotImplementedError("must be implemented in the child class")
 
+    def _reload_source_description(self):
+        if self._last_unload_strategy == "move_to_cpu":
+            return (
+                "local model files/cache (move_to_cpu requested; no in-memory "
+                "CPU copy is available for this backend)"
+            )
+        return "local model files/cache"
+
+
+def _clear_accelerator_memory():
+    gc.collect()
+    try:
+        import torch
+    except Exception:
+        torch = None
+    if torch is not None:
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+            try:
+                torch.cuda.ipc_collect()
+            except Exception:
+                pass
+        if hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+            try:
+                torch.mps.empty_cache()
+            except Exception:
+                pass
+
 
 class WhisperASR(ASRBase):
     """Uses WhisperLiveKit's built-in Whisper implementation."""
     sep = " "
+
+    def ensure_model_loaded(self):
+        with self._model_lock:
+            if self.model is None:
+                started = time.perf_counter()
+                self.model = self.load_model(*self._model_args)
+                elapsed = time.perf_counter() - started
+                logger.info("Reloaded Whisper model from local files/cache in %.2fs", elapsed)
+                self._model_unloaded = False
+        return self.model
+
+    def unload_model(self):
+        with self._model_lock:
+            was_loaded = self.model is not None
+            self.model = None
+            self._model_unloaded = True
+            self._last_unload_strategy = "drop"
+        _clear_accelerator_memory()
+        return {"loaded_before": was_loaded, "cpu_cached": False}
+
+    def model_status(self):
+        return {
+            "loaded": self.model is not None,
+            "unloaded": self._model_unloaded,
+            "cpu_cached": False,
+        }
 
     def load_model(self, model_size=None, cache_dir=None, model_dir=None):
         from whisperlivekit.whisper import load_model as load_whisper_model
@@ -60,6 +121,7 @@ class WhisperASR(ASRBase):
         return load_whisper_model(model_size, download_root=cache_dir, lora_path=self.lora_path)
 
     def transcribe(self, audio, init_prompt=""):
+        self.ensure_model_loaded()
         options = dict(self.transcribe_kargs)
         options.pop("vad", None)
         options.pop("vad_filter", None)
@@ -102,6 +164,40 @@ class FasterWhisperASR(ASRBase):
     """Uses faster-whisper as the backend."""
     sep = ""
 
+    def _ct2_model_is_loaded(self):
+        if self.model is None:
+            return False
+        ct2_model = getattr(self.model, "model", None)
+        model_is_loaded = getattr(ct2_model, "model_is_loaded", None)
+        if model_is_loaded is None:
+            return True
+        return bool(model_is_loaded)
+
+    def ensure_model_loaded(self):
+        with self._model_lock:
+            if self.model is None:
+                started = time.perf_counter()
+                self.model = self.load_model(*self._model_args)
+                elapsed = time.perf_counter() - started
+                logger.info(
+                    "Reloaded %s model from %s in %.2fs",
+                    self.__class__.__name__,
+                    self._reload_source_description(),
+                    elapsed,
+                )
+                self._model_unloaded = False
+            elif not self._ct2_model_is_loaded():
+                started = time.perf_counter()
+                self.model.model.load_model(keep_cache=True)
+                elapsed = time.perf_counter() - started
+                logger.info(
+                    "Reloaded %s CTranslate2 weights from CPU cache in %.2fs",
+                    self.__class__.__name__,
+                    elapsed,
+                )
+                self._model_unloaded = False
+        return self.model
+
     def load_model(self, model_size=None, cache_dir=None, model_dir=None):
         from faster_whisper import WhisperModel
 
@@ -117,7 +213,6 @@ class FasterWhisperASR(ASRBase):
         device = "auto" # Allow CTranslate2 to decide available device
         compute_type = "auto" # Allow CTranslate2 to decide faster compute type
 
-
         model = WhisperModel(
             model_size_or_path,
             device=device,
@@ -126,7 +221,44 @@ class FasterWhisperASR(ASRBase):
         )
         return model
 
+    def unload_model(self, keep_cpu_cache: bool = True):
+        with self._model_lock:
+            was_loaded = self._ct2_model_is_loaded()
+            if keep_cpu_cache and self.model is not None:
+                ct2_model = getattr(self.model, "model", None)
+                unload_model = getattr(ct2_model, "unload_model", None)
+                if unload_model is not None:
+                    unload_model(to_cpu=True)
+                else:
+                    self.model = None
+                    keep_cpu_cache = False
+            else:
+                self.model = None
+            self._model_unloaded = True
+            self._last_unload_strategy = "move_to_cpu" if keep_cpu_cache else "drop"
+        _clear_accelerator_memory()
+        return {
+            "loaded_before": was_loaded,
+            "cpu_cached": keep_cpu_cache and self.model is not None,
+            "ct2_cpu_cached": keep_cpu_cache and self.model is not None,
+        }
+
+    def model_status(self):
+        ct2_cpu_cached = self.model is not None and not self._ct2_model_is_loaded()
+        return {
+            "loaded": self._ct2_model_is_loaded(),
+            "unloaded": self._model_unloaded,
+            "cpu_cached": ct2_cpu_cached,
+            "ct2_cpu_cached": ct2_cpu_cached,
+        }
+
+    def _reload_source_description(self):
+        if self.model is not None and not self._ct2_model_is_loaded():
+            return "CTranslate2 CPU weight cache"
+        return super()._reload_source_description()
+
     def transcribe(self, audio: np.ndarray, init_prompt: str = "") -> list:
+        self.ensure_model_loaded()
         segments, info = self.model.transcribe(
             audio,
             language=self.original_language,

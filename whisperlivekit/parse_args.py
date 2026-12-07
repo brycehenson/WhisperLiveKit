@@ -1,4 +1,3 @@
-
 from argparse import ArgumentParser, BooleanOptionalAction
 
 from whisperlivekit.config import TRANSLATION_BACKENDS
@@ -256,6 +255,31 @@ def build_parser():
         default="auto",
         choices=["auto", "mlx-whisper", "faster-whisper", "whisper", "openai-api", "funasr", "voxtral", "voxtral-mlx", "nemotron-mlx-asr", "qwen3-vllm", "qwen3-vllm-metal", "qwen3-streaming", "mlx-qwen3-asr", "canary"],
         help="Select the ASR backend implementation. Use 'funasr' for SenseVoiceSmall through LocalAgreement (zh/yue/en/ja/ko or auto). Use 'qwen3-vllm' for Qwen3-ASR through in-process vLLM with ForcedAligner on GPU. Use 'qwen3-vllm-metal' for Qwen3-ASR through vllm-metal in-process STT on Apple Silicon. Use 'qwen3-streaming' for Qwen3-ASR through plain HF Transformers with a bounded-recompute audio cache (CUDA/MPS/CPU, no vLLM; requires an explicit --language). Use 'canary' for NVIDIA Canary through NeMo on CUDA or CPU with LocalAgreement.",
+    )
+    parser.add_argument(
+        "--allow-dev-unload",
+        action="store_true",
+        default=False,
+        dest="allow_dev_unload",
+        help="Enable authenticated POST /dev/unload to release ASR model memory.",
+    )
+    parser.add_argument(
+        "--model-auto-unload-timeout-seconds",
+        type=float,
+        default=0.0,
+        dest="model_auto_unload_timeout_seconds",
+        help="Idle seconds after the last session before auto-unloading the ASR model. Set to 0 to disable auto-unload.",
+    )
+    parser.add_argument(
+        "--model-unload-strategy",
+        type=str,
+        default="move_to_cpu",
+        choices=["move_to_cpu", "drop"],
+        dest="model_unload_strategy",
+        help=(
+            "Model unload strategy. 'move_to_cpu' keeps supported backend "
+            "weights in CPU RAM; 'drop' fully drops in-memory model objects."
+        ),
     )
     parser.add_argument(
         "--no-vac",
