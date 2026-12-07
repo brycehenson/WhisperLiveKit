@@ -844,6 +844,16 @@ class AudioProcessor:
                     target_beams = controller.observe(observed_lag_s, perf_counter())
                     if target_beams != previous_beams:
                         self.transcription.set_beam_size(target_beams)
+                        logger.info(
+                            "Adaptive ASR beams changed %d -> %d "
+                            "(policy=%s, lag=%.2fs, smoothed_lag=%.2fs, target=%.2fs)",
+                            previous_beams,
+                            target_beams,
+                            self.args.backend_policy,
+                            observed_lag_s,
+                            controller.smoothed_lag_s,
+                            controller.target_latency_s,
+                        )
 
                 if new_tokens:
                     validated_text = self.sep.join([t.text for t in new_tokens])

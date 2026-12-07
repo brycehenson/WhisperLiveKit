@@ -54,6 +54,8 @@ the new beam count; its
 model, session, and hypothesis buffer stay in place. SimulStreaming changes its
 decoder in place and resets beam-dependent caches. Do not combine adaptive
 beams with `--decoder`.
+Every adaptive beam change writes an INFO log entry with the old and new counts,
+streaming policy, observed lag, smoothed lag, and target latency.
 
 The native WebSocket accepts per-session `language`, `target_language` and
 `context` parameters. REST uses `language` and `prompt`. Unsupported context is
