@@ -72,6 +72,19 @@ class SimulStreamingOnlineProcessor:
                 fw_encoder=self.asr.fw_encoder,
             )
 
+    def set_beam_size(self, beam_size: int) -> None:
+        """Change this session's beam count between inference calls.
+
+        Args:
+            beam_size: New beam count, at least one.
+
+        Example:
+            ``processor.set_beam_size(3)``
+        """
+        if beam_size < 1:
+            raise ValueError("beam_size must be at least one")
+        self.model.set_beam_size(beam_size)
+
     def start_silence(self):
         tokens, processed_upto = self.process_iter(is_last=True)
         return tokens, processed_upto

@@ -122,6 +122,7 @@ class OnlineASRProcessor:
         self.logfile = logfile
         self.confidence_validation = asr.confidence_validation
         self.global_time_offset = 0.0
+        self.beam_size: Optional[int] = None
         self.init()
 
         self.buffer_trimming_way = asr.buffer_trimming
@@ -215,6 +216,19 @@ class OnlineASRProcessor:
         """
         return self.concatenate_tokens(self.transcript_buffer.buffer)
 
+    def set_beam_size(self, beam_size: int) -> None:
+        """Set the beam count for this session's next transcription call.
+
+        Args:
+            beam_size: Positive search beam count.
+
+        Example:
+            ``processor.set_beam_size(3)``
+        """
+        if beam_size < 1:
+            raise ValueError("beam_size must be at least one")
+        self.beam_size = beam_size
+
 
     def process_iter(self) -> Tuple[List[ASRToken], float]:
         """
@@ -227,7 +241,12 @@ class OnlineASRProcessor:
         logger.debug(
             f"Transcribing {len(self.audio_buffer)/self.SAMPLING_RATE:.2f} seconds from {self.buffer_time_offset:.2f}"
         )
-        res = self.asr.transcribe(self.audio_buffer, init_prompt=prompt_text)
+        if self.beam_size is None:
+            res = self.asr.transcribe(self.audio_buffer, init_prompt=prompt_text)
+        else:
+            res = self.asr.transcribe(
+                self.audio_buffer, init_prompt=prompt_text, beam_size=self.beam_size
+            )
         tokens = self.asr.ts_words(res)
         self.transcript_buffer.insert(tokens, self.buffer_time_offset)
         committed_tokens = self.transcript_buffer.flush()

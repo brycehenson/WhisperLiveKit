@@ -34,9 +34,24 @@ are described in [backends.md](backends.md) and
 ## Decoding and session context
 
 SimulStreaming selects greedy decoding when `--beams 1`, and beam search with
-more beams. `--decoder beam` or `--decoder greedy` overrides that choice;
-`greedy` requires one beam. `--init-prompt`, `--static-init-prompt` and
+more beams. `--decoder beam` or `--decoder greedy` overrides that choice for
+fixed beam counts; `greedy` requires one beam. `--init-prompt`, `--static-init-prompt` and
 `--max-context-tokens` configure Whisper context. Backend support differs.
+
+`--beams adaptive` enables per-session feedback control for SimulStreaming
+Whisper or LocalAgreement with Faster Whisper. Set `--adaptive-beams-min`,
+`--adaptive-beams-max`, and
+`--adaptive-beams-target-latency` to choose the range and desired delay in
+seconds. The default range is 1–5 beams and the default target is 2 seconds.
+The controller starts at the maximum and changes one beam at a time after
+completed speech inferences. It smooths lag, requires sustained deviation from
+the target, and waits for at least four speech inferences and two seconds
+between changes. Adaptive mode requires VAC; VAC-filtered silence does not
+produce observations. For LocalAgreement, the next Faster Whisper call receives
+the new beam count; its
+model, session, and hypothesis buffer stay in place. SimulStreaming changes its
+decoder in place and resets beam-dependent caches. Do not combine adaptive
+beams with `--decoder`.
 
 The native WebSocket accepts per-session `language`, `target_language` and
 `context` parameters. REST uses `language` and `prompt`. Unsupported context is

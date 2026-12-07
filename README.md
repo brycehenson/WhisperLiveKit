@@ -470,7 +470,10 @@ The two have not been compared on WhisperLiveKit's streaming configuration.
 | `--custom-alignment-heads` | Use your own alignment heads, useful when `--model-dir` is used. Use `scripts/determine_alignment_heads.py` to extract them.
  | `None` |
 | `--frame-threshold` | AlignAtt frame threshold (lower = faster, higher = more accurate) | `25` |
-| `--beams` | Number of beams for beam search (1 = greedy decoding) | `1` |
+| `--beams` | Fixed beam count or `adaptive` for speech-driven latency control | `1` |
+| `--adaptive-beams-min` | Minimum beam count in adaptive mode | `1` |
+| `--adaptive-beams-max` | Maximum beam count in adaptive mode | `5` |
+| `--adaptive-beams-target-latency` | Target speech transcription lag in seconds | `2.0` |
 | `--decoder` | Force decoder type (`beam` or `greedy`) | `auto` |
 | `--audio-max-len` | Maximum audio buffer length (seconds) | `30.0` |
 | `--audio-min-len` | Minimum audio length to process (seconds) | `0.0` |

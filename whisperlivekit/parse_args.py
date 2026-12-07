@@ -3,6 +3,29 @@ from argparse import ArgumentParser, BooleanOptionalAction
 from whisperlivekit.config import TRANSLATION_BACKENDS
 
 
+def parse_beams(value: str) -> int | str:
+    """Parse a fixed beam count or the adaptive decoding mode.
+
+    Args:
+        value: CLI beam setting.
+
+    Returns:
+        Positive integer beam count or ``adaptive``.
+
+    Example:
+        ``parse_beams("adaptive")``
+    """
+    if value == "adaptive":
+        return value
+    try:
+        beams = int(value)
+    except ValueError as exc:
+        raise ValueError("beams must be a positive integer or 'adaptive'") from exc
+    if beams < 1:
+        raise ValueError("beams must be a positive integer or 'adaptive'")
+    return beams
+
+
 def build_parser():
     parser = ArgumentParser(description="Whisper FastAPI Online Server")
     parser.add_argument(
@@ -797,9 +820,32 @@ def build_parser():
     simulstreaming_group.add_argument(
         "--beams",
         "-b",
+        type=parse_beams,
+        default=1,
+        help="Fixed beam count or 'adaptive' for speech-driven latency control.",
+    )
+
+    simulstreaming_group.add_argument(
+        "--adaptive-beams-min",
         type=int,
         default=1,
-        help="Number of beams for beam search decoding. If 1, GreedyDecoder is used.",
+        help="Minimum beam count in adaptive mode (default: 1).",
+    )
+
+    simulstreaming_group.add_argument(
+        "--adaptive-beams-max",
+        type=int,
+        default=5,
+        metavar="N",
+        help="Maximum beam count in adaptive mode (default: 5).",
+    )
+
+    simulstreaming_group.add_argument(
+        "--adaptive-beams-target-latency",
+        type=float,
+        default=2.0,
+        metavar="SECONDS",
+        help="Desired transcription delay during speech in adaptive mode (default: 2.0s).",
     )
 
     simulstreaming_group.add_argument(

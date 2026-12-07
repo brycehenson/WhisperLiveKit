@@ -147,14 +147,28 @@ class SessionASRProxy:
             return self._session_cfg
         return getattr(self._asr, name)
 
-    def transcribe(self, audio, init_prompt=""):
-        """Call the backend with this session's language and stable context."""
+    def transcribe(self, audio, init_prompt="", beam_size: Optional[int] = None):
+        """Call the backend with this session's language, context, and beams.
+
+        Args:
+            audio: Mono audio samples for transcription.
+            init_prompt: Rolling text context.
+            beam_size: Optional per-call Faster Whisper beam count.
+
+        Returns:
+            Backend transcription result.
+
+        Example:
+            ``proxy.transcribe(audio, beam_size=3)``
+        """
         prompt = merge_session_context(self._session_context, init_prompt)
         with self._lock:
             saved = self._asr.original_language
             if self._override_language:
                 self._asr.original_language = self._session_language
             try:
-                return self._asr.transcribe(audio, init_prompt=prompt)
+                if beam_size is None:
+                    return self._asr.transcribe(audio, init_prompt=prompt)
+                return self._asr.transcribe(audio, init_prompt=prompt, beam_size=beam_size)
             finally:
                 self._asr.original_language = saved

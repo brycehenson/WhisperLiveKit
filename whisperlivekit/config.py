@@ -3,7 +3,7 @@ import logging
 import math
 import warnings
 from dataclasses import dataclass, field, fields
-from typing import Optional
+from typing import Literal, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -135,7 +135,7 @@ class WhisperLiveKitConfig:
     disable_fast_encoder: bool = False
     custom_alignment_heads: Optional[str] = None
     frame_threshold: int = 25
-    beams: int = 1
+    beams: int | Literal["adaptive"] = 1
     decoder_type: Optional[str] = None
     audio_max_len: float = 30.0
     audio_min_len: float = 0.0
@@ -221,8 +221,34 @@ class WhisperLiveKitConfig:
     # Nemotron MLX ASR backend (FastConformer-RNNT transducer via mlx-audio)
     nemotron_mlx_asr_model: str = "mlx-community/nemotron-3.5-asr-streaming-0.6b"
     nemotron_mlx_asr_att_context: list = field(default_factory=lambda: [56, 6])
+    adaptive_beams_min: int = 1
+    """Minimum beam count when adaptive search is enabled."""
+    adaptive_beams_max: int = 5
+    """Maximum beam count when adaptive search is enabled."""
+    adaptive_beams_target_latency: float = 2.0
+    """Desired transcription lag during speech, in seconds."""
 
     def __post_init__(self):
+        if self.beams == "adaptive":
+            if not self.vac:
+                raise ValueError("adaptive beams require VAC to exclude silence")
+            if self.adaptive_beams_min < 1 or self.adaptive_beams_max < self.adaptive_beams_min:
+                raise ValueError("adaptive beam range must have 1 <= min <= max")
+            if not math.isfinite(self.adaptive_beams_target_latency) or self.adaptive_beams_target_latency <= 0:
+                raise ValueError("adaptive beams target latency must be finite and positive")
+            if self.decoder_type is not None:
+                raise ValueError("adaptive beams require automatic decoder selection")
+            simulstreaming = self.backend_policy in ("1", "simulstreaming") and self.backend in (
+                "auto", "mlx-whisper", "faster-whisper", "whisper",
+            )
+            local_agreement = self.backend_policy in ("2", "localagreement") and self.backend == "faster-whisper"
+            if not (simulstreaming or local_agreement):
+                raise ValueError(
+                    "adaptive beams require SimulStreaming Whisper or "
+                    "LocalAgreement with faster-whisper"
+                )
+        elif isinstance(self.beams, bool) or not isinstance(self.beams, int) or self.beams < 1:
+            raise ValueError("beams must be a positive integer or 'adaptive'")
         if self.translation_backend not in TRANSLATION_BACKENDS:
             accepted = ", ".join(TRANSLATION_BACKENDS)
             raise ValueError(

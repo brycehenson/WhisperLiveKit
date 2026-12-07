@@ -257,13 +257,26 @@ class FasterWhisperASR(ASRBase):
             return "CTranslate2 CPU weight cache"
         return super()._reload_source_description()
 
-    def transcribe(self, audio: np.ndarray, init_prompt: str = "") -> list:
+    def transcribe(self, audio: np.ndarray, init_prompt: str = "", beam_size: int = 5) -> list:
+        """Transcribe audio with a beam count selected for this call.
+
+        Args:
+            audio: Mono audio samples, shape (samples,), at 16 kHz.
+            init_prompt: Text context for recognition.
+            beam_size: Positive search beam count.
+
+        Returns:
+            Faster Whisper segment objects.
+
+        Example:
+            ``asr.transcribe(audio, beam_size=3)``
+        """
         self.ensure_model_loaded()
         segments, info = self.model.transcribe(
             audio,
             language=self.original_language,
             initial_prompt=init_prompt,
-            beam_size=5,
+            beam_size=beam_size,
             word_timestamps=True,
             condition_on_previous_text=True,
             **self.transcribe_kargs,

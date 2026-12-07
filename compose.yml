@@ -14,7 +14,16 @@ services:
       # - ${HF_TKN_FILE:-./token}:/root/.cache/huggingface/token:ro
     environment:
       - HF_TOKEN
-    command: ["--model", "medium", "--diarization", "--pcm-input"]
+    command:
+      - "--model=medium"
+      - "--diarization"
+      - "--pcm-input"
+      - "--backend=faster-whisper"
+      - "--backend-policy=localagreement"
+      - "--beams=adaptive"
+      - "--adaptive-beams-min=1"
+      - "--adaptive-beams-max=5"
+      - "--adaptive-beams-target-latency=2.0"
 
   wlk-gpu-voxtral:
     build:

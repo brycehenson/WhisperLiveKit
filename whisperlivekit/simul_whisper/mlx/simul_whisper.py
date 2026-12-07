@@ -159,10 +159,19 @@ class MLXAlignAtt(AlignAttBase):
         self.init_tokens()
         self.init_context()
 
-        # Decoder type
+        self._configure_token_decoder()
+
+    def _configure_token_decoder(self) -> None:
+        """Configure MLX greedy or beam search for the current beam count.
+
+        Example:
+            ``decoder._configure_token_decoder()``
+        """
+        cfg = self.cfg
         self.state.decoder_type = cfg.decoder_type
         if cfg.decoder_type == "greedy":
             logger.info("Using MLX greedy decoder")
+            self.state.inference = None
             self.state.token_decoder = MLXGreedyDecoder(0.0, self.tokenizer.eot)
         elif cfg.decoder_type == "beam":
             logger.info("Using MLX beam decoder")

@@ -1,6 +1,7 @@
 """Abstract base class for AlignAtt streaming decoders (PyTorch & MLX)."""
 import logging
 from abc import ABC, abstractmethod
+from dataclasses import replace
 
 from whisperlivekit.timed_objects import ASRToken
 from whisperlivekit.whisper import DecodingOptions, tokenizer
@@ -71,6 +72,39 @@ class AlignAttBase(ABC):
         self.state.speaker = -1
 
     # === Shared concrete methods ===
+
+    def set_beam_size(self, beam_size: int) -> None:
+        """Resize this decoder between inference calls without losing its stream.
+
+        Args:
+            beam_size: Beam count, at least one. One selects greedy decoding.
+
+        Example:
+            ``decoder.set_beam_size(3)``
+        """
+        if beam_size < 1:
+            raise ValueError("beam_size must be at least one")
+        if beam_size == self.cfg.beam_size:
+            return
+        token_rows = [tokens[0].tolist() for tokens in self.state.tokens]
+        self.state.clean_cache()
+        self.cfg = replace(
+            self.cfg,
+            beam_size=beam_size,
+            decoder_type="greedy" if beam_size == 1 else "beam",
+        )
+        self.state.tokens = [self._make_new_tokens_tensor(row) for row in token_rows]
+        self.state.initial_tokens = self.state.tokens[0]
+        self._configure_token_decoder()
+        logger.info("AlignAtt beams changed to %d", beam_size)
+
+    @abstractmethod
+    def _configure_token_decoder(self) -> None:
+        """Install the decoder matching the current beam count and fresh cache.
+
+        Example:
+            ``decoder._configure_token_decoder()``
+        """
 
     def warmup(self, audio):
         try:

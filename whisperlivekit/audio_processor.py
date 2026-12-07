@@ -8,6 +8,7 @@ from typing import Any, AsyncGenerator, List, Optional, Union
 
 import numpy as np
 
+from whisperlivekit.adaptive_beams import AdaptiveBeamController
 from whisperlivekit.audio_input import AudioInput
 from whisperlivekit.caption_events import EventLog, EventTap
 from whisperlivekit.config import validate_pause_segmentation_seconds
@@ -69,6 +70,7 @@ def should_defer_inference(deferred_s: float, chunk_s: float, min_s: float) -> b
     if min_s <= 0.0:
         return False
     return deferred_s + chunk_s < min_s
+
 
 class AudioProcessor:
     """
@@ -180,6 +182,7 @@ class AudioProcessor:
             ),
         )
         self.beg_loop: Optional[float] = None
+        self._adaptive_beams_controller: Optional[AdaptiveBeamController] = None
 
         # Models and processing
         self.asr: Any = models.asr
@@ -237,6 +240,14 @@ class AudioProcessor:
                 context=session_context,
             )
             self.sep = self.transcription.asr.sep
+            if getattr(self.args, "beams", None) == "adaptive":
+                self._adaptive_beams_controller = AdaptiveBeamController(
+                    min_beams=self.args.adaptive_beams_min,
+                    max_beams=self.args.adaptive_beams_max,
+                    target_latency_s=self.args.adaptive_beams_target_latency,
+                    current_beams=self.args.adaptive_beams_max,
+                )
+                self.transcription.set_beam_size(self.args.adaptive_beams_max)
         if self.args.diarization:
             self.diarization = online_diarization_factory(self.args, models.diarization_model)
         if models.translation_model:
@@ -728,6 +739,7 @@ class AudioProcessor:
                 asr_processing_logs = f"internal_buffer={asr_internal_buffer_duration_s:.2f}s | lag={transcription_lag_s:.2f}s |"
                 stream_time_end_of_current_pcm = cumulative_pcm_duration_stream_time
                 new_tokens = []
+                speech_inference = False
                 segmentation_silence = None
                 current_audio_processed_upto = self.state.end_buffer
 
@@ -818,9 +830,20 @@ class AudioProcessor:
                     new_tokens, current_audio_processed_upto = (
                         await self._run_counted_process_iter()
                     )
+                    speech_inference = True
 
                 _buffer_transcript = self.transcription.get_buffer()
                 buffer_text = _buffer_transcript.text
+
+                controller = self._adaptive_beams_controller
+                if speech_inference and controller is not None:
+                    observed_lag_s = max(
+                        0.0, time() - self.beg_loop - current_audio_processed_upto
+                    )
+                    previous_beams = controller.current_beams
+                    target_beams = controller.observe(observed_lag_s, perf_counter())
+                    if target_beams != previous_beams:
+                        self.transcription.set_beam_size(target_beams)
 
                 if new_tokens:
                     validated_text = self.sep.join([t.text for t in new_tokens])
